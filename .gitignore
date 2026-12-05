@@ -1,0 +1,35 @@
+cd "C:\Users\Brindashree R\OneDrive\Documents\FlowPilot"; @'
+# Environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Java / Maven
+**/target/
+*.class
+*.jar
+*.war
+
+# Node / Vite
+**/node_modules/
+**/dist/
+**/.vite/
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# Logs
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+'@ | Set-Content -Encoding UTF8 .gitignore; Get-Content .gitignore
