@@ -248,8 +248,7 @@ This keeps the runtime image separate from the build environment.
 
 The execution engine coordinates task scheduling, dependency evaluation, concurrent execution, and execution status management.
 
-![Uploading FlowPilot DAG Scheduling Workflow.png…]()
-
+<img width="1536" height="910" alt="FlowPilot DAG Scheduling Workflow" src="https://github.com/user-attachments/assets/4d0e1c8b-03fe-4f2d-bff9-0814a6bbbb46" />
 
 ### Task Executors
 
