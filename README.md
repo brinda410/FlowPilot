@@ -171,28 +171,8 @@ Background consumers receive execution events and coordinate task execution base
 
 ### Architecture Diagram
 
-```mermaid
-flowchart TD
-    A[React Frontend] --> B[Spring Boot REST API]
-    B --> C[JWT Authentication]
-    B --> D[Workflow Service]
+<img width="1536" height="873" alt="FlowPilot System Architecture Diagram" src="https://github.com/user-attachments/assets/f70d721c-dc9f-4db5-8876-dd0d80779c4e" />
 
-    D --> E[(PostgreSQL)]
-    D --> F[Outbox Events]
-
-    F --> G[Apache Kafka]
-    G --> H[Workflow Workers]
-
-    H --> I[Execution Engine]
-    I --> J[Simulated Executor]
-    I --> K[HTTP Request Executor]
-
-    H --> L[(Aiven Valkey)]
-    H --> E
-
-    E --> M[Execution Status and History]
-    M --> A
-```
 
 ### Workflow Execution Lifecycle
 
@@ -268,26 +248,8 @@ This keeps the runtime image separate from the build environment.
 
 The execution engine coordinates task scheduling, dependency evaluation, concurrent execution, and execution status management.
 
-### DAG-Based Scheduling
+![Uploading FlowPilot DAG Scheduling Workflow.png…]()
 
-Tasks are connected through dependency relationships.
-
-Example:
-
-```mermaid
-flowchart TD
-    A[Receive Order] --> B[Validate Customer]
-    A --> C[Check Inventory]
-    B --> D[Verify Payment]
-    C --> E[Prepare Shipment]
-    D --> F[Process Order]
-    E --> F
-    F --> G[Complete Order]
-```
-
-The engine determines task eligibility based on dependency completion.
-
-Independent tasks can execute concurrently, while dependent tasks wait for prerequisite tasks.
 
 ### Task Executors
 
