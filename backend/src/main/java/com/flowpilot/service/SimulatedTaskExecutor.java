@@ -14,15 +14,13 @@ public class SimulatedTaskExecutor implements TaskExecutor {
     }
 
     @Override
-    public String execute(WorkflowTask task) throws Exception {
+    public String execute(WorkflowTask task) {
 
         if (task.getName() == null || task.getName().isBlank()) {
             throw new IllegalArgumentException(
                     "Task name cannot be empty."
             );
         }
-
-        Thread.sleep(500);
 
         if (task.getName().startsWith("FAIL:")) {
             throw new RuntimeException(

@@ -34,16 +34,23 @@ const getList = (data, key) => {
   return [];
 };
 
+// Display timestamps in India Standard Time.
+// The timestamp's existing timezone information is preserved.
 const formatDate = (value) => {
   if (!value) return "Not available";
 
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "Not available";
 
-  return date.toLocaleString([], {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
 };
 
 const getExecutionDate = (item) =>
@@ -462,10 +469,7 @@ function WorkflowModal({ onClose, onCreate, creating }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby="workflow-modal-title"
-        style={{
-          maxWidth: 780,
-          fontFamily: "inherit",
-        }}
+        style={{ maxWidth: 780, fontFamily: "inherit" }}
       >
         <div className="modal-header">
           <div>
@@ -553,7 +557,6 @@ function WorkflowModal({ onClose, onCreate, creating }) {
                     <span className="task-number">
                       {String(index + 1).padStart(2, "0")}
                     </span>
-
                     <strong>Task {index + 1}</strong>
 
                     {tasks.length > 1 && (
@@ -586,11 +589,7 @@ function WorkflowModal({ onClose, onCreate, creating }) {
                     value={task.description}
                     maxLength={500}
                     onChange={(event) =>
-                      updateTask(
-                        task.key,
-                        "description",
-                        event.target.value
-                      )
+                      updateTask(task.key, "description", event.target.value)
                     }
                   />
 
@@ -644,11 +643,7 @@ function WorkflowModal({ onClose, onCreate, creating }) {
                           placeholder="https://jsonplaceholder.typicode.com/todos/1"
                           value={task.httpConfig.url}
                           onChange={(event) =>
-                            updateHttpConfig(
-                              task.key,
-                              "url",
-                              event.target.value
-                            )
+                            updateHttpConfig(task.key, "url", event.target.value)
                           }
                         />
                       </div>
@@ -778,11 +773,7 @@ function WorkflowModal({ onClose, onCreate, creating }) {
                       max="10"
                       value={task.maxRetries}
                       onChange={(event) =>
-                        updateTask(
-                          task.key,
-                          "maxRetries",
-                          event.target.value
-                        )
+                        updateTask(task.key, "maxRetries", event.target.value)
                       }
                     />
                   </div>
@@ -954,7 +945,7 @@ function ExecutionDetails({ execution, onClose }) {
         try {
           body = JSON.parse(body);
         } catch {
-          // Keep a plain-text response body as-is.
+          // Keep plain-text response bodies unchanged.
         }
       }
 
@@ -966,10 +957,7 @@ function ExecutionDetails({ execution, onClose }) {
       };
     }
 
-    return {
-      kind: "json",
-      value: parsed,
-    };
+    return { kind: "json", value: parsed };
   };
 
   const formatOutput = (value) => {
@@ -1117,8 +1105,6 @@ function ExecutionDetails({ execution, onClose }) {
             </div>
           )}
 
-          {/* TASK OUTPUTS */}
-
           <div style={{ marginTop: 28 }}>
             <div
               style={{
@@ -1177,8 +1163,6 @@ function ExecutionDetails({ execution, onClose }) {
               >
                 {tasks.map((task, index) => {
                   const output = parseOutput(task.output);
-                  const taskStatus = getStatus(task);
-
                   const taskName =
                     task.taskName ||
                     task.name ||
@@ -1186,8 +1170,7 @@ function ExecutionDetails({ execution, onClose }) {
                     task.key ||
                     `Task ${index + 1}`;
 
-                  const retryCount =
-                    task.retryCount ?? task.retries ?? 0;
+                  const retryCount = task.retryCount ?? task.retries ?? 0;
 
                   const hasHttpStatus =
                     output.kind === "http" &&
@@ -1195,16 +1178,13 @@ function ExecutionDetails({ execution, onClose }) {
                     output.status !== undefined;
 
                   const isHttpSuccessful =
-                    output.kind === "http" &&
-                    output.successful === true;
+                    output.kind === "http" && output.successful === true;
 
                   return (
                     <div
                       key={task.id || task.taskKey || task.key || index}
                       style={cardStyle}
                     >
-                      {/* TASK TITLE AND STATUS */}
-
                       <div
                         style={{
                           display: "flex",
@@ -1240,8 +1220,6 @@ function ExecutionDetails({ execution, onClose }) {
                         <StatusBadge status={task.status} />
                       </div>
 
-                      {/* TASK METADATA */}
-
                       <div
                         style={{
                           display: "grid",
@@ -1256,42 +1234,25 @@ function ExecutionDetails({ execution, onClose }) {
                       >
                         <div>
                           <span style={detailLabelStyle}>Retries</span>
-                          <strong
-                            style={{
-                              color: "#101828",
-                              fontSize: 13,
-                            }}
-                          >
+                          <strong style={{ color: "#101828", fontSize: 13 }}>
                             {retryCount}
                           </strong>
                         </div>
 
                         <div>
                           <span style={detailLabelStyle}>Started</span>
-                          <strong
-                            style={{
-                              color: "#101828",
-                              fontSize: 12,
-                            }}
-                          >
+                          <strong style={{ color: "#101828", fontSize: 12 }}>
                             {formatDate(task.startedAt)}
                           </strong>
                         </div>
 
                         <div>
                           <span style={detailLabelStyle}>Completed</span>
-                          <strong
-                            style={{
-                              color: "#101828",
-                              fontSize: 12,
-                            }}
-                          >
+                          <strong style={{ color: "#101828", fontSize: 12 }}>
                             {formatDate(task.completedAt)}
                           </strong>
                         </div>
                       </div>
-
-                      {/* HTTP RESPONSE STATUS */}
 
                       {hasHttpStatus && (
                         <div
@@ -1317,9 +1278,7 @@ function ExecutionDetails({ execution, onClose }) {
                               display: "flex",
                               alignItems: "center",
                               gap: 9,
-                              color: isHttpSuccessful
-                                ? "#027A48"
-                                : "#B42318",
+                              color: isHttpSuccessful ? "#027A48" : "#B42318",
                               fontSize: 13,
                               fontWeight: 700,
                             }}
@@ -1334,9 +1293,7 @@ function ExecutionDetails({ execution, onClose }) {
 
                           <strong
                             style={{
-                              color: isHttpSuccessful
-                                ? "#027A48"
-                                : "#B42318",
+                              color: isHttpSuccessful ? "#027A48" : "#B42318",
                               fontSize: 13,
                             }}
                           >
@@ -1345,8 +1302,6 @@ function ExecutionDetails({ execution, onClose }) {
                           </strong>
                         </div>
                       )}
-
-                      {/* TASK ERROR */}
 
                       {(task.errorMessage || task.error) && (
                         <div
@@ -1385,8 +1340,6 @@ function ExecutionDetails({ execution, onClose }) {
                           </p>
                         </div>
                       )}
-
-                      {/* TASK OUTPUT */}
 
                       <div style={{ marginTop: 17 }}>
                         <div
@@ -1465,8 +1418,6 @@ function ExecutionDetails({ execution, onClose }) {
               </div>
             )}
           </div>
-
-          {/* RAW EXECUTION DATA */}
 
           <details
             style={{
@@ -1634,6 +1585,7 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
           rememberedIds = JSON.parse(
             localStorage.getItem(historyStorageKey) || "[]"
           );
+
           if (!Array.isArray(rememberedIds)) rememberedIds = [];
         } catch {
           rememberedIds = [];
@@ -1648,6 +1600,7 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
           JSON.stringify(allKnownIds)
         );
 
+        // Fetch workflow histories concurrently.
         const executionResults = await Promise.allSettled(
           allKnownIds.map((id) =>
             apiRequest(
@@ -1692,10 +1645,10 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
   );
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
 
     const interval = window.setInterval(() => {
-      loadDashboard(true);
+      void loadDashboard(true);
     }, 30000);
 
     return () => window.clearInterval(interval);
@@ -1734,7 +1687,7 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
   }, [workflows, search]);
 
   const runningExecutions = executions.filter((item) =>
-    ["RUNNING", "IN_PROGRESS", "PROCESSING"].includes(getStatus(item))
+    ["RUNNING", "IN_PROGRESS", "PROCESSING", "PENDING"].includes(getStatus(item))
   );
 
   const successfulExecutions = executions.filter((item) =>
@@ -1788,6 +1741,8 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
 
       setShowCreateModal(false);
       setSuccess("Workflow created successfully.");
+
+      // Reload after creation because the new workflow must appear.
       await loadDashboard(true);
     } catch (err) {
       setError(err.message || "Could not create workflow.");
@@ -1796,6 +1751,8 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
     }
   };
 
+  // Execution acknowledgement is shown immediately after the API accepts
+  // the request. Dashboard history refresh runs separately in the background.
   const executeWorkflow = async (workflow) => {
     const id = getId(workflow);
 
@@ -1806,6 +1763,7 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
 
     setExecutingId(id);
     setError("");
+    setSuccess("");
 
     try {
       await apiRequest(
@@ -1814,7 +1772,11 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
       );
 
       setSuccess(`${getWorkflowName(workflow)} execution started.`);
-      await loadDashboard(true);
+
+      // Do not wait for all execution-history API calls before returning.
+      window.setTimeout(() => {
+        void loadDashboard(true);
+      }, 500);
     } catch (err) {
       setError(err.message || "Unable to execute workflow.");
     } finally {
@@ -2104,8 +2066,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
             </div>
           ) : (
             <>
-              {/* OVERVIEW */}
-
               {activePage === "overview" && (
                 <>
                   <section className="stats-grid">
@@ -2299,8 +2259,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
                 </>
               )}
 
-              {/* WORKFLOWS */}
-
               {activePage === "workflows" && (
                 <section>
                   <div className="page-heading">
@@ -2480,8 +2438,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
                 </section>
               )}
 
-              {/* EXECUTIONS */}
-
               {activePage === "executions" && (
                 <section>
                   <section className="stats-grid compact-stats">
@@ -2523,8 +2479,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
                 </section>
               )}
 
-              {/* EXECUTION HISTORY */}
-
               {activePage === "history" && (
                 <section className="panel">
                   <div className="panel-heading">
@@ -2544,8 +2498,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
                   />
                 </section>
               )}
-
-              {/* TASK MONITOR */}
 
               {activePage === "tasks" && (
                 <section>
@@ -2625,8 +2577,6 @@ export default function Dashboard({ user, apiRequest, onLogout }) {
                   )}
                 </section>
               )}
-
-              {/* SETTINGS */}
 
               {activePage === "settings" && (
                 <section className="settings-grid">
