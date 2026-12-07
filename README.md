@@ -38,10 +38,11 @@
 
 FlowPilot runs multi-step processes such as onboarding, order processing or data pipelines. You describe them as tasks with dependencies, and it works out what can run in parallel. Execution happens in the background, behind Kafka, and every attempt, retry and failure is recorded.
 
-- **DAG scheduling.** Kahn's algorithm groups tasks into levels. Tasks in the same level run concurrently, and cycles are rejected before anything runs.
+- **DAG scheduling.** Cycles are rejected up front (Kahn's algorithm). At run time every task starts the moment its own dependencies finish, so a slow branch never holds up an unrelated fast one.
 - **Reliable hand-off.** An API request writes the execution *and* an outbox event in one database transaction, and a publisher relays it to Kafka. A crash or broker outage can't lose a run.
-- **Exactly-once effect.** Kafka delivers at least once, so the consumer checks the execution's state before running. Duplicate messages are ignored.
-- **Retries and failure propagation.** Each task has its own retry budget (0–10). When a task fails for good, everything downstream is marked SKIPPED and never runs.
+- **Exactly-once effect.** Kafka delivers at least once, so the consumer claims the execution with an atomic `UPDATE ... WHERE status = 'QUEUED'`. Only one delivery can win, so duplicates are ignored, even when they arrive at the same instant.
+- **Retries and failure propagation.** Each task has its own retry budget (0–10), with exponential backoff and jitter between attempts. When a task fails for good, everything downstream is marked SKIPPED and never runs.
+- **Observability.** Micrometer metrics for task and workflow durations, retries, failures and outbox backlog, exported at `/actuator/prometheus`.
 - **Task types.** `SIMULATED` (with `FAIL:` for failure drills) and `HTTP_REQUEST` (GET/POST/PUT/PATCH/DELETE with headers, JSON body and timeout).
 - **Multi-tenant security.** JWT auth, BCrypt, and workspace-scoped queries everywhere. Cross-workspace access is covered by integration tests.
 - **Distributed lock.** A Redis/Valkey lock stops two workers running the same workflow at once.
@@ -108,7 +109,7 @@ flowchart LR
 FlowPilot has an evaluation suite that measures correctness under failure as well as speed. It runs real Spring services against a real database, with Kafka replaced by a controllable mock, so failures can be injected on demand. **It runs in CI on every push**, and each run writes its report to `backend/target/eval-results/`.
 
 ```bash
-cd backend && ./mvnw test      # 27 tests: 12 unit/integration + 15 evals
+cd backend && ./mvnw test      # 33 tests: 12 unit/integration + 21 evals
 ```
 
 ### 1. DAG scheduler correctness (property-based, fixed seed)
@@ -182,6 +183,39 @@ Eight independent tasks that each wait 200 ms should take about 200 ms in total,
 
 Measured on a 4-core Intel Xeon @ 2.3 GHz, Java 21, with the H2 in-memory database used in tests. Absolute numbers on PostgreSQL will be higher. The point is that orchestration overhead stays in milliseconds, and planning even a 50,000-task graph takes well under a second.
 
+### 6. Scheduler: dependency-driven vs level-by-level
+
+The first version ran the DAG level by level, so every task waited for its whole level to finish. The scheduler now starts each task as soon as its own parents finish. The eval runs the same workflows under both strategies and compares them with the critical path, the fastest any scheduler could possibly be.
+
+| Workflow shape | Tasks | Critical path (theoretical best) | Old level-by-level | Dependency-driven | vs old |
+|---|---:|---:|---:|---:|---:|
+| Two uneven branches (slow then fast, fast then slow) | 4 | 450 ms | 800 ms | **463 ms** | 42% faster |
+| 4-step chain beside one slow task, then a join | 6 | 450 ms | 750 ms | **468 ms** | 38% faster |
+| Random 40-task DAG (20-200 ms tasks, seed 7) | 40 | 1,345 ms | 1,541 ms | **1,397 ms** | 9% faster |
+
+The new scheduler lands within about 15 to 50 ms of the theoretical best. That gap is the cost of the database writes for each task. Full report: [`docs/evals/scheduler-makespan.md`](docs/evals/scheduler-makespan.md).
+
+### 7. Load test through the full async path, and a race it caught
+
+20 concurrent clients submit 200 workflows (800 tasks) through the real path: API service, then outbox, then publisher, then "Kafka", then a 4-thread consumer pool, then the engine. **Every Kafka message is delivered twice** to simulate at-least-once redelivery.
+
+| Metric | Value |
+|---|---:|
+| Workflows completed | **200 / 200** |
+| Tasks run more than once | **0** (of 800) |
+| Throughput | ~100 workflows/s (~400 tasks/s) |
+| Latency p50 / p95, submit to COMPLETED | ~1.1 s / ~1.6 s |
+
+**The first run reported 228 tasks executed twice.** Two deliveries of the same message could both read the execution as `QUEUED` before either saved `RUNNING`, a classic check-then-act race. The state check had passed every single-threaded test. The fix replaces it with an atomic claim, `UPDATE workflow_executions SET status = 'RUNNING' WHERE id = ? AND status = 'QUEUED'`. The database guarantees only one caller updates the row, and the other sees 0 rows and drops the message. After the fix the result is 0 duplicates. Full report: [`docs/evals/load-test.md`](docs/evals/load-test.md).
+
+### 8. Retry backoff
+
+Retries wait `d/2` to `d`, where `d = min(max, base x 2^(attempt-1))`. This is exponential backoff with "equal jitter", so many workers retrying the same failing endpoint spread out instead of hitting it together. The eval samples 10,000 delays per attempt and checks each one stays in its window and respects the cap. It also measures the real gaps between attempts of a failing task. Report: [`docs/evals/retry-backoff.md`](docs/evals/retry-backoff.md).
+
+### 9. Observability
+
+The eval runs a workflow with a task that succeeds on its third try and a workflow with a task that always fails. It then checks that every metric moved by exactly the expected amount: 3 retries, 4 failed attempts, 2 completed and 1 failed task timings, and 1 completed and 1 failed workflow. Report: [`docs/evals/observability.md`](docs/evals/observability.md).
+
 ---
 
 ## How it works
@@ -207,8 +241,8 @@ sequenceDiagram
     end
     K->>W: execution event (at least once)
     W->>W: acquire Valkey lock
-    W->>DB: status still QUEUED? else ignore duplicate
-    W->>W: run DAG level by level, tasks in parallel, retries per task
+    W->>DB: UPDATE ... SET RUNNING WHERE status = QUEUED (0 rows = duplicate, ignore)
+    W->>W: start each task when its parents finish, retry with jittered backoff
     W->>DB: record each task, skip downstream of failures, finish
 ```
 
@@ -219,10 +253,25 @@ sequenceDiagram
 | Transactional outbox | Losing a run when the app crashes between "save" and "publish" |
 | Row-locked claim + 60 s lease | Two publishers sending the same event; a crashed publisher stranding events |
 | Exponential backoff (4 s → 256 s), parked after 10 attempts | Hammering a down broker; poison events retrying forever |
-| Idempotent consumer (state check) | Kafka redelivery running a workflow twice |
+| Atomic claim (conditional `UPDATE`) | Kafka redelivery running a workflow twice, even when two copies arrive at once |
+| Exponential backoff with jitter between task retries | Hammering a flaky downstream API; retry storms from many workers |
 | Valkey lock per workflow | Two workers executing the same workflow concurrently |
 | Task snapshots per execution | Editing a workflow while it runs changing what executes |
 | Flyway migrations + `ddl-auto=validate` | Schema drift between code and database |
+
+### Metrics
+
+Exposed at `/actuator/prometheus` (authenticated; only `/actuator/health` is public).
+
+| Metric | Type | Tags |
+|---|---|---|
+| `flowpilot.workflow.duration` | timer (p50/p95/p99) | `status` |
+| `flowpilot.workflow.executions` | counter | `status` |
+| `flowpilot.task.duration` | timer (p50/p95/p99) | `type`, `status` |
+| `flowpilot.task.retries` | counter | `type` |
+| `flowpilot.task.failed.attempts` | counter | `type` |
+| `flowpilot.outbox.published` / `flowpilot.outbox.publish.failures` | counter | none |
+| `flowpilot.outbox.backlog` / `flowpilot.outbox.parked` | gauge | none |
 
 ---
 
@@ -252,7 +301,8 @@ On Windows PowerShell, use `.\mvnw.cmd` and set the secret with `$env:APP_JWT_SE
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka |
 | `APP_JWT_SECRET` | none (required) | Base64 JWT signing key, ≥ 32 bytes |
 | `SPRING_DATA_REDIS_HOST` / `_PORT` / `_PASSWORD` / `_SSL_ENABLED` | `localhost:6379` | Valkey/Redis lock |
-| `FLOWPILOT_EXECUTOR_POOL_SIZE` | `8` | Parallel tasks per level |
+| `FLOWPILOT_EXECUTOR_POOL_SIZE` | `8` | Max tasks running in parallel |
+| `FLOWPILOT_RETRY_BASE_DELAY_MS` / `FLOWPILOT_RETRY_MAX_DELAY_MS` | `500` / `10000` | Task retry backoff |
 | `VITE_API_URL` (frontend) | `http://localhost:8080` in dev | Backend URL |
 
 See [`backend/.env.example`](backend/.env.example).
@@ -300,11 +350,10 @@ FlowPilot/
 
 ## Limitations and roadmap
 
-- **Level barriers.** A task waits for its whole level to finish, not just its own dependencies. A ready-queue scheduler would start each task as soon as its parents finish, which shortens runs where branches have uneven durations.
 - **Lock lease** defaults to 24 h. A shorter lease with heartbeats would free a workflow faster if a worker dies mid-run.
-- **No backoff between task retries.** Retries run immediately. Exponential backoff with jitter would be kinder to flaky HTTP endpoints.
 - `Dashboard.jsx` is about 2,700 lines and should be split into components.
-- Planned: cron-style scheduled workflows, a DAG visualiser, and OpenTelemetry tracing.
+- Retry backoff sleeps on a worker thread. At very high retry volume, a scheduled re-queue would free the thread while it waits.
+- Planned: cron-style scheduled workflows, a DAG visualiser, OpenTelemetry tracing, and a Grafana dashboard for the metrics above.
 
 ---
 

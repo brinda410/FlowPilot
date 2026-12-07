@@ -25,6 +25,7 @@ public class EvalTaskExecutor implements TaskExecutor, Ordered {
 
     private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>();
     private final AtomicInteger total = new AtomicInteger();
+    private final Map<String, java.util.List<Long>> attemptTimes = new ConcurrentHashMap<>();
 
     @Override
     public int getOrder() {
@@ -41,6 +42,8 @@ public class EvalTaskExecutor implements TaskExecutor, Ordered {
         String name = task.getName();
         int attempt = calls.computeIfAbsent(name, key -> new AtomicInteger()).incrementAndGet();
         total.incrementAndGet();
+        attemptTimes.computeIfAbsent(name, key -> java.util.Collections.synchronizedList(new java.util.ArrayList<>()))
+                .add(System.nanoTime());
 
         if (name.startsWith("FAIL:")) {
             throw new RuntimeException("Injected permanent failure");
@@ -68,6 +71,11 @@ public class EvalTaskExecutor implements TaskExecutor, Ordered {
     public int callsFor(String name) {
         AtomicInteger count = calls.get(name);
         return count == null ? 0 : count.get();
+    }
+
+    /** System.nanoTime() of every attempt of the named task. */
+    public java.util.List<Long> attemptTimes(String name) {
+        return attemptTimes.getOrDefault(name, java.util.List.of());
     }
 
     public int totalCalls() {

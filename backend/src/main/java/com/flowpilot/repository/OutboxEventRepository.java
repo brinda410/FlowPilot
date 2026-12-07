@@ -35,4 +35,6 @@ public interface OutboxEventRepository
             @Param("now") LocalDateTime now,
             Pageable pageable
     );
+
+    long countByStatus(String status);
 }
