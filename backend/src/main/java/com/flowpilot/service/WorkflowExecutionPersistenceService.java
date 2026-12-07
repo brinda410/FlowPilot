@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.NoSuchElementException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -115,7 +116,8 @@ public class WorkflowExecutionPersistenceService {
                 workflow.getId(),
                 workspaceId,
                 execution.getId(),
-                List.copyOf(commandLevels)
+                List.copyOf(commandLevels),
+                dependencyMap(workflow)
         );
     }
 
@@ -150,6 +152,13 @@ public class WorkflowExecutionPersistenceService {
         }
 
         if (workflow.getStatus() != WorkflowStatus.QUEUED) {
+            return null;
+        }
+
+        // The status check above is a fast path only: two concurrent
+        // deliveries can both read QUEUED. The conditional UPDATE is the
+        // real guard, because the database lets exactly one of them win.
+        if (executionRepository.claimQueued(executionId) == 0) {
             return null;
         }
 
@@ -199,7 +208,8 @@ public class WorkflowExecutionPersistenceService {
                 workflowId,
                 workspaceId,
                 executionId,
-                List.copyOf(commandLevels)
+                List.copyOf(commandLevels),
+                dependencyMap(workflow)
         );
     }
 
@@ -259,7 +269,8 @@ public class WorkflowExecutionPersistenceService {
                 workflow.getId(),
                 workspaceId,
                 execution.getId(),
-                List.copyOf(commandLevels)
+                List.copyOf(commandLevels),
+                dependencyMap(workflow)
         );
     }
 
@@ -529,6 +540,20 @@ public class WorkflowExecutionPersistenceService {
             Long workflowId,
             Long workspaceId,
             Long executionId,
-            List<List<TaskCommand>> levels) {
+            List<List<TaskCommand>> levels,
+            Map<String, Set<String>> dependencies) {
+    }
+
+    // taskKey -> keys of the tasks it depends on (within this workflow).
+    private static Map<String, Set<String>> dependencyMap(Workflow workflow) {
+        Map<String, Set<String>> map = new java.util.HashMap<>();
+        for (WorkflowTask task : workflow.getTasks()) {
+            Set<String> parents = new java.util.HashSet<>();
+            for (WorkflowTask dependency : task.getDependencies()) {
+                parents.add(dependency.getTaskKey());
+            }
+            map.put(task.getTaskKey(), Set.copyOf(parents));
+        }
+        return Map.copyOf(map);
     }
 }

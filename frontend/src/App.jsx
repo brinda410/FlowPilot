@@ -19,12 +19,11 @@ import {
 import Dashboard from "./Dashboard";
 import "./App.css";
 
-// Local backend: 8081
-// Production backend: VITE_API_URL
+// VITE_API_URL wins everywhere; in local dev it falls back to the
+// backend's default port (server.port=${PORT:8080}).
 const API_BASE = (
-  import.meta.env.DEV
-    ? "http://localhost:8081"
-    : import.meta.env.VITE_API_URL || ""
+  import.meta.env.VITE_API_URL ||
+  (import.meta.env.DEV ? "http://localhost:8080" : "")
 ).replace(/\/+$/, "");
 
 const TOKEN_KEY = "flowpilot_access_token";

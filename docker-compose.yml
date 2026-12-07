@@ -51,6 +51,17 @@ services:
       retries: 10
       start_period: 20s
 
+  valkey:
+    image: valkey/valkey:8
+    container_name: flowpilot-valkey
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   flowpilot_postgres_data:
   flowpilot_kafka_data:

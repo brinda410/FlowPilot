@@ -1,4 +1,3 @@
-cd "C:\Users\Brindashree R\OneDrive\Documents\FlowPilot"; @'
 # Environment and secrets
 .env
 .env.*
@@ -32,4 +31,3 @@ logs/
 .DS_Store
 Thumbs.db
 desktop.ini
-'@ | Set-Content -Encoding UTF8 .gitignore; Get-Content .gitignore
